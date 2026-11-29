@@ -46,6 +46,7 @@ configure_file(Source/Platform/BuildConfig.hpp.in "${generatedDirectory}/BuildCo
 
 set(portableSources
     Source/Bootstrap/BootstrapMachine.cpp
+    Source/Bootstrap/BootstrapWatchdog.cpp
     Source/Identity/AppIdentity.cpp
     Source/IPC/ManagerTrust.cpp
     Source/IPC/Protocol.cpp
@@ -64,6 +65,11 @@ if(TXMS_HOST_TESTS)
     target_link_libraries(HostTests PRIVATE TXMSPortable pthread)
     target_compile_options(HostTests PRIVATE ${warningOptions})
     add_test(NAME HostTests COMMAND HostTests)
+
+    add_executable(BootstrapWatchdogTests Tests/Host/BootstrapWatchdogTests.cpp)
+    target_link_libraries(BootstrapWatchdogTests PRIVATE TXMSPortable pthread)
+    target_compile_options(BootstrapWatchdogTests PRIVATE ${warningOptions})
+    add_test(NAME BootstrapWatchdogTests COMMAND BootstrapWatchdogTests)
     return()
 endif()
 
