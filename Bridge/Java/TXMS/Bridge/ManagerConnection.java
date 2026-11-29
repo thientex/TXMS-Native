@@ -101,13 +101,7 @@ public final class ManagerConnection implements ServiceConnection
             binder_ = connectedBinder;
             service_ = IManagerService.Stub.asInterface(connectedBinder);
             callback_ = new ClientCallback(this, connectedGeneration, uid);
-            IBinder.DeathRecipient recipient = new IBinder.DeathRecipient() {
-                @Override
-                public void binderDied()
-                {
-                    ReportTransportLost(connectedGeneration);
-                }
-            };
+            IBinder.DeathRecipient recipient = new ConnectionDeathRecipient(this, connectedGeneration);
 
             // Publish connection and loss in order, including a binder that dies during linkToDeath.
             NativeOnManagerConnected(connectedGeneration, name.getPackageName(), digests);
@@ -208,6 +202,24 @@ public final class ManagerConnection implements ServiceConnection
         for (byte value : digest)
             text.append(String.format("%02x", value & 0xff));
         return text.toString();
+    }
+
+    private static final class ConnectionDeathRecipient implements IBinder.DeathRecipient
+    {
+        private final ManagerConnection connection_;
+        private final int generation_;
+
+        ConnectionDeathRecipient(ManagerConnection connection, int generation)
+        {
+            connection_ = connection;
+            generation_ = generation;
+        }
+
+        @Override
+        public void binderDied()
+        {
+            connection_.ReportTransportLost(generation_);
+        }
     }
 
     private static final class ClientCallback extends IClientCallback.Stub
