@@ -211,8 +211,9 @@ class BridgeGenerationTests(unittest.TestCase):
         classes.mkdir()
         javac = shutil.which("javac")
         compiler = [javac] if javac else ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
+        language = ["--release", "8"] if javac else ["-source", "8", "-target", "8", "-Xlint:-options"]
         result = subprocess.run(
-            compiler + ["--release", "8", "-d", str(classes), *files],
+            compiler + language + ["-d", str(classes), *files],
             capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
             raise AssertionError("bridge test compile failed:\n" + result.stdout + result.stderr)
