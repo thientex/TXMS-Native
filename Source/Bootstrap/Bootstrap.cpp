@@ -19,6 +19,7 @@
 #include "../Platform/DebugLog.hpp"
 #include "BuildConfig.hpp"
 #include "InitializeGate.hpp"
+#include "BootstrapWatchdog.hpp"
 
 namespace TXMS::Bootstrap
 {
@@ -101,14 +102,17 @@ void RunBootstrap(JNIEnv *env)
 {
     BootstrapState &state = State();
 
-    Adapter::Declaration declaration;
-    Adapter::Declare(declaration);
-
     BootstrapMode mode = TXMS_DEBUG_LOCAL_BUILD ? BootstrapMode::Local : BootstrapMode::Online;
     BootstrapTiming timing{BuildConfig::bootstrapDeadlineMs, BuildConfig::identityRetryMs, BuildConfig::bindRetryMs};
     BootstrapMachine machine(mode, timing);
 
     BootstrapStep step = machine.Start(BootClockNowMs());
+    BootstrapWatchdog watchdog(machine.DeadlineAtMs());
+    bool isBootstrapComplete = false;
+
+    Adapter::Declaration declaration;
+    Adapter::Declare(declaration);
+
     TXMS_LOG("bootstrap started pid=%d mode=%s adapter=%s deadlineMs=%lld", getpid(), BuildConfig::buildMode,
              declaration.adapterName ? declaration.adapterName : "?",
              static_cast<long long>(BuildConfig::bootstrapDeadlineMs));
@@ -144,6 +148,13 @@ void RunBootstrap(JNIEnv *env)
         }
 
         step = machine.Handle(event, BootClockNowMs());
+        if (!isBootstrapComplete &&
+            (machine.Phase() == BootstrapPhase::ManagerReady || machine.Phase() == BootstrapPhase::LocalReady))
+        {
+            if (!watchdog.Complete())
+                TerminateProcess(TerminationReason::BootstrapDeadline);
+            isBootstrapComplete = true;
+        }
         if (machine.Phase() != reportedPhase)
         {
             reportedPhase = machine.Phase();
@@ -160,7 +171,14 @@ void WorkerMain()
     if (vm->AttachCurrentThread(&env, &attachArguments) != JNI_OK || !env)
         TerminateProcess(TerminationReason::BootstrapInternal);
 
-    RunBootstrap(env);
+    try
+    {
+        RunBootstrap(env);
+    }
+    catch (const std::system_error &)
+    {
+        TerminateProcess(TerminationReason::BootstrapInternal);
+    }
     vm->DetachCurrentThread();
 }
 } // namespace
