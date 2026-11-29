@@ -36,8 +36,8 @@ public final class ManagerService extends Service
     private static final String allowedCertificateSha256 =
         "d6a50259554c264feec75cdd2be6fb97d678e8f0be98932e31892612672a7beb";
 
-    private final Map<Integer, Integer> handshakeCountByPid = new HashMap<>();
-    private Handler callbackHandler;
+    private final Map<Integer, Integer> handshakeCountByPid_ = new HashMap<>();
+    private Handler callbackHandler_;
 
     @Override
     public void onCreate()
@@ -45,25 +45,25 @@ public final class ManagerService extends Service
         super.onCreate();
         HandlerThread thread = new HandlerThread("ManagerCallbacks");
         thread.start();
-        callbackHandler = new Handler(thread.getLooper());
+        callbackHandler_ = new Handler(thread.getLooper());
         Log.i(tag, "service created servicePid=" + Process.myPid() + " serviceUid=" + Process.myUid());
     }
 
     @Override
     public IBinder onBind(Intent intent)
     {
-        return binder;
+        return binder_;
     }
 
     // Static nested on purpose: javac 21 emits MethodParameters for the hidden outer-instance
     // parameter of inner classes, which d8 8.2 cannot read.
     private static final class ManagerBinder extends IManagerService.Stub
     {
-        private final ManagerService service;
+        private final ManagerService service_;
 
         ManagerBinder(ManagerService service)
         {
-            this.service = service;
+            service_ = service;
         }
 
         @Override
@@ -72,12 +72,12 @@ public final class ManagerService extends Service
         {
             int callerUid = Binder.getCallingUid();
             int callerPid = Binder.getCallingPid();
-            String decision = service.CheckCaller(callerUid, packageName);
+            String decision = service_.CheckCaller(callerUid, packageName);
             int count;
-            synchronized (service.handshakeCountByPid)
+            synchronized (service_.handshakeCountByPid_)
             {
-                count = service.handshakeCountByPid.getOrDefault(callerPid, 0) + 1;
-                service.handshakeCountByPid.put(callerPid, count);
+                count = service_.handshakeCountByPid_.getOrDefault(callerPid, 0) + 1;
+                service_.handshakeCountByPid_.put(callerPid, count);
             }
             Log.i(tag, "handshake callerPid=" + callerPid + " callerUid=" + callerUid + " servicePid=" + Process.myPid()
                            + " package=" + packageName + " versionName=" + versionName + " versionCode=" + versionCode
@@ -86,24 +86,24 @@ public final class ManagerService extends Service
                 return rejectedCaller;
 
             long sessionValue = (((long) callerPid) << 32) | count;
-            service.callbackHandler.post(new CallbackDelivery(callback, callerPid, sessionValue));
+            service_.callbackHandler_.post(new CallbackDelivery(callback, callerPid, sessionValue));
             return protocolVersion;
         }
     }
 
-    private final ManagerBinder binder = new ManagerBinder(this);
+    private final ManagerBinder binder_ = new ManagerBinder(this);
 
     private static final class CallbackDelivery implements Runnable
     {
-        private final IClientCallback callback;
-        private final int callerPid;
-        private final long sessionValue;
+        private final IClientCallback callback_;
+        private final int callerPid_;
+        private final long sessionValue_;
 
         CallbackDelivery(IClientCallback callback, int callerPid, long sessionValue)
         {
-            this.callback = callback;
-            this.callerPid = callerPid;
-            this.sessionValue = sessionValue;
+            callback_ = callback;
+            callerPid_ = callerPid;
+            sessionValue_ = sessionValue;
         }
 
         @Override
@@ -111,12 +111,12 @@ public final class ManagerService extends Service
         {
             try
             {
-                callback.OnManagerEvent(eventHandshakeAccepted, sessionValue);
-                Log.i(tag, "callback delivered callerPid=" + callerPid + " value=" + sessionValue);
+                callback_.OnManagerEvent(eventHandshakeAccepted, sessionValue_);
+                Log.i(tag, "callback delivered callerPid=" + callerPid_ + " value=" + sessionValue_);
             }
             catch (RemoteException error)
             {
-                Log.i(tag, "callback failed callerPid=" + callerPid + " error=" + error);
+                Log.i(tag, "callback failed callerPid=" + callerPid_ + " error=" + error);
             }
         }
     }

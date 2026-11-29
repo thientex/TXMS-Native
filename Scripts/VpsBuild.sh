@@ -61,7 +61,8 @@ echo "== native ($mode, $abi, API $minApi, NDK $ndkRevision)"
 cmake -S "$sourceDirectory" -B "$buildDirectory/Native" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$TXMS_NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$minApi" -DANDROID_STL=c++_static \
-    -DCMAKE_BUILD_TYPE=Release -DTXMS_BUILD_MODE="$mode" >/dev/null
+    -DCMAKE_BUILD_TYPE=Release -DTXMS_BUILD_MODE="$mode" \
+    -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$jobDirectory=/TXMS" >/dev/null
 cmake --build "$buildDirectory/Native" -j "$jobs"
 
 mkdir -p "$packageDirectory/Integration"

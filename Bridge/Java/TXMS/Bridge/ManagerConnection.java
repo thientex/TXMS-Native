@@ -23,42 +23,40 @@ import TXMS.IPC.IManagerService;
  *
  * Threading: ServiceConnection callbacks run on the main thread, Handshake runs on the
  * Native bootstrap worker, IClientCallback runs on Binder threads. Shared fields are guarded
- * by the class lock.
+ * by lock_.
  */
 public final class ManagerConnection implements ServiceConnection, IBinder.DeathRecipient
 {
     // Must equal TXMS::handshakeTransportFailure.
     private static final int transportFailure = Integer.MIN_VALUE;
 
-    private static final Object lock = new Object();
-    private static ManagerConnection instance;
+    private static final Object lock_ = new Object();
+    private static ManagerConnection instance_;
 
-    private final Context context;
-    private final String managerPackage;
-    private int generation;
-    private int managerUid = -1;
-    private IBinder binder;
-    private IManagerService service;
-    private final ClientCallback callback = new ClientCallback();
+    private final Context context_;
+    private int generation_;
+    private int managerUid_ = -1;
+    private IBinder binder_;
+    private IManagerService service_;
+    private final ClientCallback callback_ = new ClientCallback();
 
-    private ManagerConnection(Context context, String managerPackage)
+    private ManagerConnection(Context context)
     {
-        this.context = context;
-        this.managerPackage = managerPackage;
+        context_ = context;
     }
 
     static boolean Bind(Context context, String managerPackage, String serviceClass)
     {
-        synchronized (lock)
+        synchronized (lock_)
         {
-            if (instance == null)
-                instance = new ManagerConnection(context, managerPackage);
+            if (instance_ == null)
+                instance_ = new ManagerConnection(context);
         }
         Intent intent = new Intent();
         intent.setComponent(new ComponentName(managerPackage, serviceClass));
         try
         {
-            return context.bindService(intent, instance, Context.BIND_AUTO_CREATE);
+            return context.bindService(intent, instance_, Context.BIND_AUTO_CREATE);
         }
         catch (RuntimeException error)
         {
@@ -71,12 +69,12 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
     {
         IManagerService target;
         ClientCallback clientCallback;
-        synchronized (lock)
+        synchronized (lock_)
         {
-            if (instance == null || instance.generation != generation || instance.service == null)
+            if (instance_ == null || instance_.generation_ != generation || instance_.service_ == null)
                 return transportFailure;
-            target = instance.service;
-            clientCallback = instance.callback;
+            target = instance_.service_;
+            clientCallback = instance_.callback_;
         }
         try
         {
@@ -94,14 +92,14 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
         String[] digests = ReadSignerDigests(name.getPackageName());
         int uid = ReadUid(name.getPackageName());
         int connectedGeneration;
-        synchronized (lock)
+        synchronized (lock_)
         {
             ReleaseBinderLocked();
-            generation++;
-            connectedGeneration = generation;
-            managerUid = uid;
-            binder = connectedBinder;
-            service = IManagerService.Stub.asInterface(connectedBinder);
+            generation_++;
+            connectedGeneration = generation_;
+            managerUid_ = uid;
+            binder_ = connectedBinder;
+            service_ = IManagerService.Stub.asInterface(connectedBinder);
             try
             {
                 connectedBinder.linkToDeath(this, 0);
@@ -129,30 +127,30 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
     private void ReportTransportLost()
     {
         int lostGeneration;
-        synchronized (lock)
+        synchronized (lock_)
         {
-            if (service == null)
+            if (service_ == null)
                 return;
             ReleaseBinderLocked();
-            lostGeneration = generation;
+            lostGeneration = generation_;
         }
         NativeOnManagerDisconnected(lostGeneration);
     }
 
     private void ReleaseBinderLocked()
     {
-        if (binder != null)
-            binder.unlinkToDeath(this, 0);
-        binder = null;
-        service = null;
-        managerUid = -1;
+        if (binder_ != null)
+            binder_.unlinkToDeath(this, 0);
+        binder_ = null;
+        service_ = null;
+        managerUid_ = -1;
     }
 
     private int ReadUid(String packageName)
     {
         try
         {
-            return context.getPackageManager().getApplicationInfo(packageName, 0).uid;
+            return context_.getPackageManager().getApplicationInfo(packageName, 0).uid;
         }
         catch (PackageManager.NameNotFoundException error)
         {
@@ -165,7 +163,7 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
     {
         try
         {
-            PackageManager packageManager = context.getPackageManager();
+            PackageManager packageManager = context_.getPackageManager();
             Signature[] signers;
             if (Build.VERSION.SDK_INT >= 28)
             {
@@ -211,11 +209,11 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
         {
             int callerUid = Binder.getCallingUid();
             int currentGeneration;
-            synchronized (lock)
+            synchronized (lock_)
             {
-                if (instance == null || instance.managerUid < 0 || callerUid != instance.managerUid)
+                if (instance_ == null || instance_.managerUid_ < 0 || callerUid != instance_.managerUid_)
                     return;
-                currentGeneration = instance.generation;
+                currentGeneration = instance_.generation_;
             }
             NativeOnManagerEvent(currentGeneration, eventType, value);
         }
@@ -223,7 +221,7 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
 
     private static native void NativeOnManagerConnected(int generation, String packageName, String[] certificateDigests);
 
-    private static native void NativeOnManagerDisconnected(int generation);
+    private static native void NativeOnManagerDisconnected(int generation_);
 
     private static native void NativeOnManagerEvent(int generation, int eventType, long value);
 }

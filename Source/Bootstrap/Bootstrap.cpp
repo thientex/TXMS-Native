@@ -61,6 +61,12 @@ BootstrapEvent WaitForEvent(int64_t wakeAtMs)
             return event;
         }
 
+        if (wakeAtMs == noWakeup)
+        {
+            state.queueSignal.wait(lock);
+            continue;
+        }
+
         int64_t nowMs = BootClockNowMs();
         if (nowMs >= wakeAtMs)
             return BootstrapEvent{BootstrapEventType::TimerElapsed};
