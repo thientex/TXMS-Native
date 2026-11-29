@@ -1,35 +1,95 @@
 #!/usr/bin/env bash
-# Stage A demo on an arm64-v8a API 26 device or emulator. Assembles the fixture game from
-# the clean APK and a verified package, installs it with the fixture Manager and checks the
-# scenarios from logcat. Results: Output/Demo/<package build-id>/.
-# Usage: RunDemo.sh --package Output/<mode>/<build-id> [--scenario all|happy|reconnect|manager-missing|rogue-manager]
+# Strict stage A demo: arm64-v8a API 26. Optional --smoke runs happy only on API 26+.
+# --check-device performs read-only device validation without assembling or installing APKs.
 set -euo pipefail
 
 projectRoot=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/../.." && pwd)
 adb=${ADB:-adb}
 packageDirectory=
 scenario=all
+scenarioSpecified=false
+smoke=false
+checkDevice=false
+PrintUsage()
+{
+    cat <<'USAGE'
+Usage: RunDemo.sh --package DIRECTORY [--scenario all|happy|reconnect|manager-missing|rogue-manager]
+       RunDemo.sh --package DIRECTORY --smoke [--scenario happy]
+       RunDemo.sh [--smoke] --check-device
+
+Default: full stage A scenarios on arm64-v8a API 26.
+--smoke: happy scenario only, arm64-v8a API 26 or newer; results in Output/Smoke/.
+--check-device: validate the selected ADB device and exit without changing it.
+Select an ADB device with ANDROID_SERIAL; ADB may name an alternative adb executable.
+USAGE
+}
 while (($#)); do
     case "$1" in
-    --package) packageDirectory=$2; shift 2 ;;
-    --scenario) scenario=$2; shift 2 ;;
+    --package | --scenario)
+        (($# >= 2)) || { echo "Missing value for $1." >&2; exit 2; }
+        if [[ "$1" == --package ]]; then
+            packageDirectory=$2
+        else
+            scenario=$2
+            scenarioSpecified=true
+        fi
+        shift 2
+        ;;
+    --smoke) smoke=true; shift ;;
+    --check-device) checkDevice=true; shift ;;
+    --help | -h) PrintUsage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
-[[ -f "$packageDirectory/BuildReport.json" ]] || { echo 'Missing --package directory.' >&2; exit 2; }
+if [[ "$smoke" == true ]]; then
+    if [[ "$scenarioSpecified" == true && "$scenario" != happy ]]; then
+        echo '--smoke supports only --scenario happy.' >&2
+        exit 2
+    fi
+    scenario=happy
+fi
 case "$scenario" in all | happy | reconnect | manager-missing | rogue-manager) ;; *) echo 'Bad --scenario.' >&2; exit 2 ;; esac
+if [[ "$checkDevice" != true && ! -f "$packageDirectory/BuildReport.json" ]]; then
+    echo 'Missing --package directory.' >&2
+    exit 2
+fi
+
+Shell() { "$adb" shell "$@" | tr -d '\r'; }
+abi=$(Shell getprop ro.product.cpu.abi)
+sdk=$(Shell getprop ro.build.version.sdk)
+fingerprint=$(Shell getprop ro.build.fingerprint)
+echo "abi=$abi sdk=$sdk fingerprint=$fingerprint"
+[[ "$abi" == arm64-v8a && "$sdk" =~ ^[1-9][0-9]*$ ]] || {
+    echo 'Device must report arm64-v8a and a valid Android API level.' >&2
+    exit 2
+}
+if [[ "$smoke" == true ]]; then
+    ((sdk >= 26)) || { echo 'Smoke requires arm64-v8a API 26 or newer.' >&2; exit 2; }
+    echo 'SMOKE: happy scenario only; full API 26 acceptance remains separate.'
+else
+    [[ "$sdk" == 26 ]] || { echo 'Strict demo requires arm64-v8a API 26. Use --smoke for happy on API 26+.' >&2; exit 2; }
+fi
+if [[ "$checkDevice" == true ]]; then
+    echo 'DEVICE CHECK PASS; no APK was assembled or installed.'
+    exit 0
+fi
 
 readonly gamePackage=TXMS.Fixture.Game managerPackage=TXMS.Fixture.Manager
 mode=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mode"])' "$packageDirectory/BuildReport.json")
 buildId=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["buildId"])' "$packageDirectory/BuildReport.json")
 deadlineMs=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bootstrapDeadlineMs"])' "$packageDirectory/BuildReport.json")
-resultDirectory=$projectRoot/Output/Demo/$buildId
+[[ "$mode" == debug-online || "$mode" == production ]] || {
+    echo 'Online demo requires a debug-online or production package.' >&2
+    exit 2
+}
+resultKind=Demo
+[[ "$smoke" != true ]] || resultKind=Smoke
+resultDirectory=$projectRoot/Output/$resultKind/$buildId
 fixtureDirectory=$projectRoot/Output/Fixture
 mkdir -p "$resultDirectory"
 summary=$resultDirectory/Summary.txt
 : >"$summary"
 
-Shell() { "$adb" shell "$@" | tr -d '\r'; }
 Note() { echo "$*" | tee -a "$summary"; }
 GamePid() { Shell pidof "$gamePackage" || true; }
 WaitFor()
@@ -53,10 +113,11 @@ StartGame()
 }
 
 Note "== device"
-abi=$(Shell getprop ro.product.cpu.abi)
-sdk=$(Shell getprop ro.build.version.sdk)
-Note "abi=$abi sdk=$sdk fingerprint=$(Shell getprop ro.build.fingerprint)"
-[[ "$abi" == arm64-v8a && "$sdk" == 26 ]] || { Note 'Device must be arm64-v8a API 26.'; exit 2; }
+Note "abi=$abi sdk=$sdk fingerprint=$fingerprint"
+Note "run=$resultKind scenario=$scenario"
+if [[ "$smoke" == true ]]; then
+    Note 'SMOKE checks happy only; this does not complete full API 26 acceptance.'
+fi
 
 Note "== assemble fixture APK from package $buildId ($mode)"
 [[ -f "$fixtureDirectory/FixtureGame-Clean.apk" ]] || "$projectRoot/Scripts/Fixture/BuildFixtureApks.sh"
