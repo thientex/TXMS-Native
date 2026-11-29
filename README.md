@@ -1,8 +1,8 @@
 # TXMS Native — chặng A
 
 Clean rewrite theo `TXMS-Native-Spec-01-20` và TXMS Native Coding Standard. Chặng A giới hạn ở
-build Termux → VPS, bridge Java/Smali, bootstrap bất đồng bộ và Binder IPC với fixture. Config,
-Rule Engine, hook/patch, crypto và heartbeat thuộc các chặng sau.
+build Termux → VPS, bridge Java/Smali, bootstrap bất đồng bộ và Binder IPC với fixture. Pure Condition Engine đã có lõi portable và host tests; JSON/schema parser, Action Engine,
+runtime snapshot, hook/patch, crypto và heartbeat thuộc các chặng sau.
 
 ## Cấu trúc
 
@@ -11,6 +11,8 @@ Rule Engine, hook/patch, crypto và heartbeat thuộc các chặng sau.
 | `Main.cpp` | Adapter của game. Chặng A chỉ khai báo tên adapter. |
 | `Source/Bootstrap/` | `InitializeGate` (một bootstrap mỗi tiến trình), `BootstrapMachine` (chính sách thuần, test được trên host), `Bootstrap.cpp` (worker JNI, hàng đợi sự kiện). |
 | `Source/Identity/` | Đọc package, versionName, versionCode qua `PackageManager` trên worker; API 26–27 dùng `versionCode`, API 28+ dùng `getLongVersionCode()`. |
+| `Source/Numeric/` | Giá trị typed và so sánh chính xác int64/uint64/double hữu hạn, không chuyển integer lớn sang double. Không chốt arithmetic/rounding policy. |
+| `Source/RuleEngine/` | Chuẩn bị/validate cây điều kiện, evaluate three-valued logic và chọn rule đầu tiên True; fallback lưu riêng. Chưa nối vào bootstrap. |
 | `Source/IPC/` | Phiên bản giao thức IPC, pin Manager (package + SHA-256 chứng thư), handshake. |
 | `Source/Bridge/` | `JNI_OnLoad`, cache class/method, đăng ký native method. Chỉ export `JNI_OnLoad`. |
 | `Source/Platform/` | Boot clock (`CLOCK_BOOTTIME`), log Debug bị compile-out ở Production, kết thúc tiến trình. |
@@ -95,6 +97,30 @@ ready trước/tại deadline, hủy timer và join thread. Java bridge test dù
 chỉ thay ba JNI forwarding declarations trong bản copy tạm. Hai nhóm này chưa chứng minh
 hành vi Binder thật hoặc sleep/resume trên Android; cần chạy thêm stalled-service fixture
 và ma trận thiết bị khi có môi trường Android.
+
+## Pure Condition Engine
+
+`ConditionExpression` là đầu vào typed cho bước chuẩn bị, chưa phải JSON parser. `Prepare`
+kiểm tra 10 operators, operand count/validity, khoảng đóng, Context index đã khai báo và
+logical shape. Root của cây compiled có depth 1; mỗi child expression cộng 1, kể cả leaf;
+depth 32 hợp lệ, 33 bị từ chối. Parser JSON về sau phải tự mô tả cách ánh xạ nesting sang cây.
+
+`Evaluate` chỉ dùng enum, index và operand đã chuẩn bị; thiếu Context hoặc giá trị không
+hữu hạn trả Unknown. AND/OR/NOT tuân three-valued logic, short circuit tại False/True.
+Provider chịu trách nhiệm Local → Global → Unknown và đồng bộ Global; lõi điều kiện chưa
+cài đặt Context storage. `base` là đầu vào riêng, không dùng Context index.
+
+`PreparedRuleConditions` yêu cầu đúng một literal empty condition ở cuối và lưu fallback
+riêng. Conditional False/Unknown bị bỏ qua, chỉ True chọn rule đầu tiên; fallback-only
+không đọc Context. Module chỉ trả ID, chưa chạy action hoặc publish snapshot. Validation
+trùng ID hiện chỉ trong danh sách được chuẩn bị; schema parser phải kiểm tra toàn revision.
+
+Numeric comparisons giữ chính xác integer, gồm mixed signed/unsigned và integer/double.
+Double NaN/infinity không hợp lệ; integer/double dùng range guards và phần nguyên/phân số
+để tránh lossy coercion. Điều này không quyết định mixed arithmetic, rounding của Action
+Engine, wire encoding hay ABI adapter. Chuẩn bị thất bại giữ nguyên chương trình trước đó.
+Host tests kiểm tra truth tables, short circuit, depth, fallback, precision boundaries và
+không cấp phát heap qua 10.000 lượt Evaluate/SelectRule. Không có mutex hoặc I/O trong evaluator.
 
 ## Còn mở trong phạm vi chặng A
 
