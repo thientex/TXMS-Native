@@ -1,0 +1,5 @@
+<!-- Merge into <manifest> before <application>. Package visibility for the Manager on
+     Android 11+; ignored by API 26-29. {MANAGER_PACKAGE} is filled from BuildReport.json. -->
+<queries>
+    <package android:name="{MANAGER_PACKAGE}" />
+</queries>

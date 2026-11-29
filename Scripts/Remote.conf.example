@@ -1,0 +1,7 @@
+# Copy to Scripts/Remote.conf (or point TXMS_REMOTE_CONFIG at another file). Stays on the phone.
+VPS_HOST=''
+VPS_USER='builder'
+SSH_PORT=22
+SSH_KEY="$HOME/.ssh/id_ed25519"
+# Dedicated absolute directory on the VPS; each job gets its own Jobs/<build-id> folder.
+REMOTE_DIR='/home/builder/TXMS-Builds'

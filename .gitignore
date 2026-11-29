@@ -1,0 +1,5 @@
+/Output/
+/Build/
+Scripts/Remote.conf
+__pycache__/
+*.pyc

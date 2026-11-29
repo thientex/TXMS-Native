@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean fixture game: contains no TXMS code. The versionName suffix checks that identity
+     matching keeps everything after the numeric part. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="TXMS.Fixture.Game"
+    android:versionCode="26001"
+    android:versionName="1.0.0-fixture+A">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="26" />
+    <application
+        android:name=".FixtureApplication"
+        android:label="TXMS Fixture Game"
+        android:allowBackup="false">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

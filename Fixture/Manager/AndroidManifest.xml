@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Binder test service standing in for the Manager. Runs in its own app process. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="TXMS.Fixture.Manager"
+    android:versionCode="1"
+    android:versionName="1.0.0-fixture">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="26" />
+    <application android:label="TXMS Fixture Manager" android:allowBackup="false">
+        <service android:name=".ManagerService" android:exported="true" />
+    </application>
+</manifest>
