@@ -25,7 +25,7 @@ import TXMS.IPC.IManagerService;
  * Native bootstrap worker, IClientCallback runs on Binder threads. Shared fields are guarded
  * by lock_.
  */
-public final class ManagerConnection implements ServiceConnection, IBinder.DeathRecipient
+public final class ManagerConnection implements ServiceConnection
 {
     // Must equal TXMS::handshakeTransportFailure.
     private static final int transportFailure = Integer.MIN_VALUE;
@@ -38,7 +38,8 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
     private int managerUid_ = -1;
     private IBinder binder_;
     private IManagerService service_;
-    private final ClientCallback callback_ = new ClientCallback();
+    private ClientCallback callback_;
+    private IBinder.DeathRecipient deathRecipient_;
 
     private ManagerConnection(Context context)
     {
@@ -91,58 +92,65 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
     {
         String[] digests = ReadSignerDigests(name.getPackageName());
         int uid = ReadUid(name.getPackageName());
-        int connectedGeneration;
         synchronized (lock_)
         {
             ReleaseBinderLocked();
             generation_++;
-            connectedGeneration = generation_;
+            final int connectedGeneration = generation_;
             managerUid_ = uid;
             binder_ = connectedBinder;
             service_ = IManagerService.Stub.asInterface(connectedBinder);
+            callback_ = new ClientCallback(this, connectedGeneration, uid);
+            IBinder.DeathRecipient recipient = new IBinder.DeathRecipient() {
+                @Override
+                public void binderDied()
+                {
+                    ReportTransportLost(connectedGeneration);
+                }
+            };
+
+            // Publish connection and loss in order, including a binder that dies during linkToDeath.
+            NativeOnManagerConnected(connectedGeneration, name.getPackageName(), digests);
             try
             {
-                connectedBinder.linkToDeath(this, 0);
+                connectedBinder.linkToDeath(recipient, 0);
+                deathRecipient_ = recipient;
             }
             catch (RemoteException error)
             {
-                // Already dead: onServiceDisconnected follows and reports the transport loss.
+                ReportTransportLost(connectedGeneration);
             }
         }
-        NativeOnManagerConnected(connectedGeneration, name.getPackageName(), digests);
     }
 
     @Override
     public void onServiceDisconnected(ComponentName name)
     {
-        ReportTransportLost();
-    }
-
-    @Override
-    public void binderDied()
-    {
-        ReportTransportLost();
-    }
-
-    private void ReportTransportLost()
-    {
-        int lostGeneration;
         synchronized (lock_)
         {
-            if (service_ == null)
+            ReportTransportLost(generation_);
+        }
+    }
+
+    private void ReportTransportLost(int generation)
+    {
+        synchronized (lock_)
+        {
+            if (generation != generation_ || service_ == null)
                 return;
             ReleaseBinderLocked();
-            lostGeneration = generation_;
+            NativeOnManagerDisconnected(generation);
         }
-        NativeOnManagerDisconnected(lostGeneration);
     }
 
     private void ReleaseBinderLocked()
     {
-        if (binder_ != null)
-            binder_.unlinkToDeath(this, 0);
+        if (binder_ != null && deathRecipient_ != null)
+            binder_.unlinkToDeath(deathRecipient_, 0);
         binder_ = null;
         service_ = null;
+        callback_ = null;
+        deathRecipient_ = null;
         managerUid_ = -1;
     }
 
@@ -204,18 +212,29 @@ public final class ManagerConnection implements ServiceConnection, IBinder.Death
 
     private static final class ClientCallback extends IClientCallback.Stub
     {
+        private final ManagerConnection connection_;
+        private final int generation_;
+        private final int managerUid_;
+
+        ClientCallback(ManagerConnection connection, int generation, int managerUid)
+        {
+            connection_ = connection;
+            generation_ = generation;
+            managerUid_ = managerUid;
+        }
+
         @Override
         public void OnManagerEvent(int eventType, long value)
         {
             int callerUid = Binder.getCallingUid();
-            int currentGeneration;
             synchronized (lock_)
             {
-                if (instance_ == null || instance_.managerUid_ < 0 || callerUid != instance_.managerUid_)
+                if (instance_ != connection_ || connection_.service_ == null ||
+                    connection_.generation_ != generation_ || managerUid_ < 0 || callerUid != managerUid_)
                     return;
-                currentGeneration = instance_.generation_;
+                // A callback belongs to the connection that received it, even after reconnect.
+                NativeOnManagerEvent(generation_, eventType, value);
             }
-            NativeOnManagerEvent(currentGeneration, eventType, value);
         }
     }
 
