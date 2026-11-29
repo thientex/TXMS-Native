@@ -28,6 +28,8 @@ bool BootstrapWatchdog::Complete()
 {
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (isComplete_)
+            return true;
         if (isExpired_ || BootClockNowMs() >= deadlineAtMs_)
             return false;
         isComplete_ = true;
