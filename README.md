@@ -17,7 +17,7 @@ Rule Engine, hook/patch, crypto và heartbeat thuộc các chặng sau.
 | `Bridge/` | Java bridge (`TXMS.Bridge.NativeBridge`, `ManagerConnection`), AIDL (`TXMS.IPC`), mẫu lời gọi Smali và mục manifest. |
 | `Fixture/` | APK game sạch, Binder test service (Manager giả lập, process riêng) và keystore **chỉ dùng cho test**. |
 | `Scripts/` | `Build.sh` (Termux), `VpsBuild.sh`, `SetupVps.sh`, `VerifyPackage.py`, `CheckCompileOut.py`, `Fixture/*`. |
-| `Tests/` | `Host/HostTests.cpp` (state machine, gate, trust, identity), `Scripts/ScriptTests.py`. |
+| `Tests/` | `Host/HostTests.cpp` (state machine, gate, trust, identity), `Scripts/ScriptTests.py`, `Scripts/SmokeTests.py`, `Bridge/BridgeGenerationTests.py`. |
 
 ## Luồng bootstrap
 
@@ -62,6 +62,18 @@ trong `SetupVps.sh`). `javac` và `cmake` được ghi vào report.
 ./Scripts/Fixture/RunDemo.sh --package Output/production/$(cat Output/production/Latest) --scenario happy
 ```
 
+Khi đã có thiết bị arm64 API 26 trở lên, có thể chạy smoke `happy` riêng:
+
+```bash
+ANDROID_SERIAL=<serial> ./Scripts/Fixture/RunDemo.sh --smoke --check-device
+ANDROID_SERIAL=<serial> ./Scripts/Fixture/RunDemo.sh --smoke --package Output/debug-online/$(cat Output/debug-online/Latest)
+```
+
+`--check-device` chỉ đọc ABI/API/fingerprint, không cần gói build và không cài APK.
+`--smoke` chỉ chạy `happy`, ghi kết quả tại `Output/Smoke/<build-id>/`; yêu cầu gói
+Debug Online hoặc Production. Lệnh không có `--smoke` vẫn bắt buộc API 26, kể cả
+`--scenario happy`. Smoke trên API mới chưa hoàn tất nghiệm thu đầy đủ API 26 hay ma trận Android.
+
 `RunDemo.sh` ráp APK từ `FixtureGame-Clean.apk` + đúng `libTXMS.so`/Smali của gói (verify lại trước
 khi ráp), cài cùng Manager, rồi kiểm tra từ logcat các kịch bản `happy`, `reconnect`,
 `manager-missing`, `rogue-manager`. Kết quả ở `Output/Demo/<build-id>/`.
@@ -70,6 +82,8 @@ khi ráp), cài cùng Manager, rồi kiểm tra từ logcat các kịch bản `h
 
 ```bash
 cmake -S . -B Build/Host -G Ninja -DTXMS_HOST_TESTS=ON && cmake --build Build/Host && Build/Host/HostTests
+python3 Tests/Bridge/BridgeGenerationTests.py
+python3 Tests/Scripts/SmokeTests.py
 TXMS_TEST_PACKAGE_DEBUG=... TXMS_TEST_PACKAGE_PRODUCTION=... TXMS_TEST_READELF=... \
 TXMS_TEST_REMOTE_CONFIG=Scripts/Remote.conf python3 Tests/Scripts/ScriptTests.py
 ```
