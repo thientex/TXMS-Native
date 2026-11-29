@@ -25,6 +25,8 @@ Rule Engine, hook/patch, crypto và heartbeat thuộc các chặng sau.
    `MainActivity.onCreate`. Lần đầu bàn giao Context và tạo worker; các lần sau chỉ trả về.
 2. Worker đọc app identity, rồi bind service Manager đã pin. Deadline bootstrap (30 s, tạm thời,
    neo trên `CLOCK_BOOTTIME`) bao trùm identity, bind và handshake; retry/reconnect không reset.
+   Một watchdog riêng kết thúc tiến trình nếu worker bị kẹt trong JNI/Binder. Khi bootstrap đạt
+   ready trước hạn, worker hủy và join watchdog; ready tại hoặc sau deadline bị từ chối.
 3. Mỗi lần `onServiceConnected`, Native kiểm tra package và đúng một chứng thư ký khớp pin.
    Sai → kết thúc tiến trình.
 4. Handshake AIDL mang protocol version và identity; Manager kiểm tra UID, package và chứng thư
@@ -81,12 +83,18 @@ khi ráp), cài cùng Manager, rồi kiểm tra từ logcat các kịch bản `h
 ## Test
 
 ```bash
-cmake -S . -B Build/Host -G Ninja -DTXMS_HOST_TESTS=ON && cmake --build Build/Host && Build/Host/HostTests
+cmake -S . -B Build/Host -G Ninja -DTXMS_HOST_TESTS=ON && cmake --build Build/Host && ctest --test-dir Build/Host --output-on-failure
 python3 Tests/Bridge/BridgeGenerationTests.py
 python3 Tests/Scripts/SmokeTests.py
 TXMS_TEST_PACKAGE_DEBUG=... TXMS_TEST_PACKAGE_PRODUCTION=... TXMS_TEST_READELF=... \
 TXMS_TEST_REMOTE_CONFIG=Scripts/Remote.conf python3 Tests/Scripts/ScriptTests.py
 ```
+
+Host watchdog test dùng tiến trình con với worker bị chặn, kiểm tra exit reason và các ca
+ready trước/tại deadline, hủy timer và join thread. Java bridge test dùng SDK/AIDL doubles,
+chỉ thay ba JNI forwarding declarations trong bản copy tạm. Hai nhóm này chưa chứng minh
+hành vi Binder thật hoặc sleep/resume trên Android; cần chạy thêm stalled-service fixture
+và ma trận thiết bị khi có môi trường Android.
 
 ## Còn mở trong phạm vi chặng A
 
